@@ -24,9 +24,9 @@
 #include <string_view>
 
 namespace cs2_lib {
-constexpr auto knr_hash(const std::string_view data) -> std::uint64_t {
+constexpr auto knr_hash(const std::string_view data) -> std::size_t {
     return std::ranges::fold_left(
-        data, 0, [](std::uint64_t acc, char character) -> uint64_t {
+        data, 0, [](std::uint64_t acc, char character) -> size_t {
             return character + (acc << 5);
         });
 }

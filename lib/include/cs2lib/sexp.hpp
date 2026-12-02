@@ -671,10 +671,10 @@ class TokenStream : public std::ranges::view_interface<TokenStream<R>> {
         std::optional<Token> current;
         bool has_emitted_eof{false};
 
-        constexpr auto is_atom_terminator(char data) -> bool {
-            return data == '(' || data == ')' || data == ';' ||
-                   this->settings.quote_characters.contains(data) ||
-                   std::isspace(data, this->settings.locale);
+        constexpr auto is_atom_terminator(char term) -> bool {
+            return term == '(' || term == ')' || term == ';' ||
+                   this->settings.quote_characters.contains(term) ||
+                   std::isspace(term, this->settings.locale);
         }
 
         constexpr auto get_slice() {
@@ -771,8 +771,8 @@ class TokenStream : public std::ranges::view_interface<TokenStream<R>> {
             //       empty string.
             const auto tail = this->data.substr(pos_span.index + 1);
             const auto rest = std::ranges::distance(
-                tail | std::views::take_while([this](char data) -> bool {
-                    return !this->is_atom_terminator(data);
+                tail | std::views::take_while([this](char term) -> bool {
+                    return !this->is_atom_terminator(term);
                 }));
 
             this->span += Span::Diff{

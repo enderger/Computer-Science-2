@@ -24,6 +24,7 @@
 #include <ostream>
 #include <ranges>
 #include <sstream>
+#include <type_traits>
 
 namespace cs2_lib::util {
 
@@ -114,6 +115,9 @@ class RangeFormatter {
 
     friend class std::formatter<RangeFormatter<R>>;
 };
+
+template <class C, class T>
+using CopyConst = std::conditional_t<std::is_const_v<C>, const T, T>;
 
 } // namespace cs2_lib::util
 

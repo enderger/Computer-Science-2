@@ -43,7 +43,15 @@ cpptrace_dep = dependency('cpptrace')
 doctest_dep = dependency('doctest')
 
 inc_dir = include_directories('include')
-src = ['hash.cpp', 'list.cpp', 'list_extra.cpp', 'sexp.cpp', 'util.cpp']
+src = [
+    'adaptor.cpp',
+    'adaptor_extra.cpp',
+    'hash.cpp',
+    'list.cpp',
+    'list_extra.cpp',
+    'sexp.cpp',
+    'util.cpp',
+]
 
 if get_option('buildtype') != 'release'
     add_project_arguments('-DCS2LIB_DEBUG', language: 'cpp')
@@ -59,6 +67,7 @@ cs2_lib = static_library(
     dependencies: doctest_dep,
 )
 install_headers(
+    'include/cs2lib/adaptor.hpp',
     'include/cs2lib/hash.hpp',
     'include/cs2lib/list.hpp',
     'include/cs2lib/sexp.hpp',
