@@ -18,6 +18,8 @@
 // Written by Claude (AI) on 2026-10-17 at Danielle's request: the non-core
 // List tests (items 7-12 of the 2026-10-09 review). The core semantic tests
 // live in list.cpp.
+// Updated by Claude (AI) on 2026-11-30: added the back-pointer fuzz test and
+// the std::queue adapter test.
 //
 // [[maybe_unused]] marks variables that are only read inside CHECKs, which
 // compile away under DOCTEST_CONFIG_DISABLE (clang -Werror).
@@ -29,9 +31,12 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <deque>
 #include <format>
 #include <memory>
 #include <ostream>
+#include <queue>
+#include <random>
 #include <ranges>
 #include <sstream>
 #include <stdexcept>
@@ -506,6 +511,164 @@ TEST_SUITE("list (non-core)") {
                                                 std::array{1, 2, 3});
         CHECK(ranged.length() == 3U);
         CHECK_FALSE(ranged.empty());
+    }
+
+    TEST_CASE("fuzz: every operation keeps contents and back() correct") {
+        // Two lists are driven by the same random operations as two
+        // std::deque models. After every step each list must match its model
+        // element for element, and back() must be the last element reached by
+        // iterating (checked by address, so a stale back pointer fails even if
+        // the value happens to match). The seed is fixed so failures reproduce.
+        constexpr int STEPS = 100'000;
+        constexpr std::size_t MAX_LENGTH = 50; // keeps each check cheap
+
+        std::mt19937 rng(20261130); // NOLINT(cert-msc32-c,cert-msc51-cpp)
+        std::array<List<int>, 2> lists;
+        std::array<std::deque<int>, 2> models;
+
+        const auto consistent = [&](std::size_t idx) -> bool {
+            const List<int> &list = lists.at(idx);
+            const std::deque<int> &model = models.at(idx);
+            if (!std::ranges::equal(list, model)) {
+                return false;
+            }
+            if (model.empty()) {
+                return list.empty();
+            }
+            const int *last = nullptr;
+            for (const int &element : list) {
+                last = &element;
+            }
+            return &list.back() == last && &list.front() == &*list.begin();
+        };
+
+        for (int step = 0; step < STEPS; ++step) {
+            const std::size_t mine = rng() % 2;
+            const std::size_t other = 1 - mine;
+            List<int> &list = lists.at(mine);
+            std::deque<int> &model = models.at(mine);
+            const int value = static_cast<int>(rng() % 100);
+            const unsigned operation = rng() % 12;
+
+            switch (operation) {
+            case 0:
+                list.push_front(value);
+                model.push_front(value);
+                break;
+            case 1:
+                list.emplace_front(value);
+                model.push_front(value);
+                break;
+            case 2:
+                list.push_back(value);
+                model.push_back(value);
+                break;
+            case 3:
+                list.emplace_back(value);
+                model.push_back(value);
+                break;
+            case 4: {
+                const std::optional<int> popped = list.pop_front();
+                const bool matches =
+                    model.empty()
+                        ? !popped.has_value()
+                        : popped.has_value() && *popped == model.front();
+                if (!matches) {
+                    INFO("step ", step, ": pop_front returned the wrong value");
+                    REQUIRE(matches);
+                }
+                if (!model.empty()) {
+                    model.pop_front();
+                }
+                break;
+            }
+            case 5:
+                list.reverse();
+                std::ranges::reverse(model);
+                break;
+            case 6: // copy assignment
+                list = lists.at(other);
+                model = models.at(other);
+                break;
+            case 7: // move assignment swaps, so each side gets the other's
+                list = std::move(lists.at(other));
+                std::swap(model, models.at(other));
+                break;
+            case 8: { // move construction empties the source
+                List<int> taken(std::move(list));
+                lists.at(other) = taken; // copy into the other list
+                models.at(other) = model;
+                model.clear();
+                // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+                list.emplace_back(value); // reuse the moved-from list
+                model.push_back(value);
+                break;
+            }
+            case 9: { // copy construction, then grow the copy
+                List<int> copy(list);
+                copy.push_back(value);
+                lists.at(other) = std::move(copy);
+                models.at(other) = model;
+                models.at(other).push_back(value);
+                break;
+            }
+            case 10:
+                if (model.size() > MAX_LENGTH) {
+                    while (list.pop_front().has_value()) {
+                    }
+                    model.clear();
+                }
+                break;
+            default: // front()/back() on a non-empty list are by reference
+                if (!model.empty()) {
+                    list.front() = value;
+                    list.back() = value;
+                    model.front() = value;
+                    model.back() = value;
+                }
+                break;
+            }
+
+            for (const std::size_t idx : {std::size_t{0}, std::size_t{1}}) {
+                if (!consistent(idx)) {
+                    INFO("step ", step, ", operation ", operation, ", list ",
+                         idx, ": ", std::format("{}", lists.at(idx)));
+                    REQUIRE(consistent(idx));
+                }
+            }
+        }
+        CHECK(consistent(0));
+        CHECK(consistent(1));
+    }
+
+    TEST_CASE("front() and back() throw on an empty list") {
+        List<int> list;
+        CHECK_THROWS_AS((void)list.front(), std::out_of_range);
+        CHECK_THROWS_AS((void)list.back(), std::out_of_range);
+        list.emplace_back(4);
+        CHECK(&list.front() == &list.back());
+        [[maybe_unused]] const List<int> &view = list;
+        CHECK(view.back() == 4);
+    }
+
+    TEST_CASE("std::queue over List") {
+        // size() is deliberately not called: List has no O(1) size, and
+        // std::queue only needs the members it actually calls.
+        std::queue<int, List<int>> queue;
+        CHECK(queue.empty());
+        queue.push(1);
+        queue.emplace(2);
+        queue.push(3);
+        CHECK(queue.front() == 1);
+        CHECK(queue.back() == 3);
+        queue.pop();
+        CHECK(queue.front() == 2);
+        queue.pop();
+        queue.pop();
+        CHECK(queue.empty());
+        queue.push(9); // reuse after emptying: back must have been reset
+        CHECK(queue.front() == 9);
+        CHECK(queue.back() == 9);
     }
 
 } // TEST_SUITE
